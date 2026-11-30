@@ -10,6 +10,7 @@ import { ALGO, GATES, PERF } from "../signal/thresholds";
 import type { Landmark, PoseFrame } from "../signal/types";
 import { toRecorded } from "../signal/privacy";
 import { accumulateUp, turnOf, uprightLandmarks, uprightSize, type Turn, type UpAccumulator } from "./orientation";
+import { LightingCheck, type LightingStatus } from "./lighting";
 
 export type Facing = "environment" | "user";
 
@@ -75,6 +76,7 @@ export interface FrameInfo {
   w: number;
   h: number;
   fps: number;
+  lighting: LightingStatus;
   /** Smoothed (hysteresis) gate result for this frame. */
   gatesOk: boolean;
   bodyOk: boolean;
@@ -91,6 +93,7 @@ export interface FrameInfo {
 
 export interface Gates {
   fps: number;
+  lighting: LightingStatus;
   people: number;
   bodyVisible: boolean;
   /** Parts out of view right now (for the hint), smoothed with bodyVisible. */
@@ -99,13 +102,13 @@ export interface Gates {
   ok: boolean;
 }
 
-const NO_GATES: Gates = { fps: 0, people: 0, bodyVisible: false, missing: [], ok: false };
+const NO_GATES: Gates = { fps: 0, lighting: "checking", people: 0, bodyVisible: false, missing: [], ok: false };
 
 /**
  * Camera + on-device pose + skeleton overlay + live gates + recording.
  * Shared by the camera check, 3 m measurement and both tests.
  */
-export function usePoseCamera(onFrame?: (f: FrameInfo) => void) {
+export function usePoseCamera(onFrame?: (f: FrameInfo) => void, shouldCheckLighting?: () => boolean) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const landmarkerRef = useRef<PoseLandmarker | null>(null);
@@ -131,6 +134,9 @@ export function usePoseCamera(onFrame?: (f: FrameInfo) => void) {
   const [lite, setLite] = useState(false);
   const onFrameRef = useRef(onFrame);
   onFrameRef.current = onFrame;
+  const checkLightingRef = useRef(shouldCheckLighting);
+  checkLightingRef.current = shouldCheckLighting;
+  const lighting = useRef(new LightingCheck());
 
   const [status, setStatus] = useState<"idle" | "loading" | "running" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
@@ -234,6 +240,8 @@ export function usePoseCamera(onFrame?: (f: FrameInfo) => void) {
       }
 
       const raw = people[0] ?? null;
+      if (checkLightingRef.current?.()) lighting.current.update(video, raw, t);
+      const light = lighting.current.status;
       // Rotation lock / upside-down phone: analyse an upright copy of the landmarks.
       accumulateUp(upAcc.current, raw, w, h, ALGO.minVisibility);
       const turn = turnOf(upAcc.current);
@@ -260,12 +268,13 @@ export function usePoseCamera(onFrame?: (f: FrameInfo) => void) {
       draw(video, people, w, h, ok);
       setGates({
         fps: fpsOk ? Math.max(fps, ALGO.minFps) : Math.min(fps, ALGO.minFps - 0.1),
+        lighting: light,
         people: onePerson ? 1 : people.length === 1 ? 0 : people.length,
         bodyVisible,
         missing: lastMissing.current,
         ok,
       });
-      onFrameRef.current?.({ t, main, people: people.length, w: up.w, h: up.h, fps, gatesOk: ok, bodyOk: bodyVisible, fpsOk, personOk: onePerson, noSecondPerson });
+      onFrameRef.current?.({ t, main, people: people.length, w: up.w, h: up.h, fps, lighting: light, gatesOk: ok, bodyOk: bodyVisible, fpsOk, personOk: onePerson, noSecondPerson });
     }
     rafRef.current = requestAnimationFrame(loop);
   }, []);
@@ -289,6 +298,7 @@ export function usePoseCamera(onFrame?: (f: FrameInfo) => void) {
         }
         setStatus("loading");
         setGates(NO_GATES);
+        lighting.current.reset();
         upAcc.current = { x: 0, y: 0 };
         turnRef.current = 0;
         lastVideoTime.current = -1;

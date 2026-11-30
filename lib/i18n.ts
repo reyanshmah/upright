@@ -156,6 +156,8 @@ const en = {
   gateTwoPeople: "More than one person — the helper should step out of view",
   gateFpsOk: "Camera is fast enough",
   gateFpsBad: "Camera is too slow. Turn off Low Power Mode, close other apps, or add light.",
+  lightingDim: "The picture is too dark. Turn on a light or move to a brighter room.",
+  lightingBacklit: "A bright light behind the person is making them hard to see. Close the blinds or move the light to the camera side.",
   liteNote: "The camera was slow, so Upright switched to a lighter body tracker. For the best results, turn off Low Power Mode (Settings > Battery) and keep the phone charged.",
   gatesWaiting: "Waiting until everything is green…",
 
@@ -618,6 +620,8 @@ const es: Strings = {
   gateTwoPeople: "Hay más de una persona — el ayudante debe salir de la imagen",
   gateFpsOk: "La cámara va bastante rápido",
   gateFpsBad: "La cámara va lenta. Desactive el modo de bajo consumo, cierre otras apps o agregue luz.",
+  lightingDim: "La imagen está muy oscura. Encienda una luz o vaya a un lugar más iluminado.",
+  lightingBacklit: "Una luz fuerte detrás de la persona dificulta verla. Cierre las persianas o mueva la luz al lado de la cámara.",
   liteNote: "La cámara iba lenta, así que Upright cambió a un detector del cuerpo más ligero. Para mejores resultados, desactive el modo de bajo consumo (Ajustes > Batería) y mantenga el teléfono cargado.",
   gatesWaiting: "Esperando a que todo esté en verde…",
 

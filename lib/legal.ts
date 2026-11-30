@@ -51,7 +51,8 @@ export function privacyPolicy(lang: Lang): LegalDoc {
           h: "Lo que se queda en su teléfono",
           list: [
             "Sus respuestas (nombre opcional, edad, sexo, estatura, aparato para caminar y las 3 preguntas de STEADI) se guardan en esta pestaña del navegador y se borran al cerrarla.",
-            "Los resultados de las pruebas se guardan en el almacenamiento del navegador en este teléfono, para que no se pierdan.",
+            "Los resultados de las pruebas (solo números, sin nombre) se guardan en el almacenamiento del navegador en este teléfono, para que no se pierdan. La pantalla de progreso los lee de ahí.",
+            "El botón de recordatorios pide a nuestro servidor un archivo de calendario y solo envía el idioma y la fecha de hoy (sin nombre ni resultados). Después, los recordatorios quedan en el calendario de su teléfono; Borrar mis datos no los elimina, así que bórrelos en la app de calendario.",
             "Sus ajustes (idioma, tamaño de letra, colores, velocidad de la voz) se guardan en este teléfono.",
             "Puede borrar sus resultados y respuestas cuando quiera en Ajustes > Borrar mis datos.",
           ],
@@ -116,7 +117,8 @@ export function privacyPolicy(lang: Lang): LegalDoc {
         h: "What stays on your phone",
         list: [
           "Your answers (optional first name, age, sex, height, walking aid and the 3 STEADI questions) are kept in this browser tab and cleared when you close it.",
-          "Test results are saved in the browser's storage on this phone so they aren't lost.",
+          "Test results (numbers only, no name) are saved in the browser's storage on this phone so they aren't lost. The progress screen reads them from there.",
+          "The reminders button asks our server for a calendar file, sending only the language and today's date (no name, no results). The reminders then live in your phone's calendar; Delete my data does not remove them, so delete them in the calendar app.",
           "Your settings (language, text size, colors, voice speed) are saved on this phone.",
           "You can delete your results and answers any time in Settings > Delete my data.",
         ],

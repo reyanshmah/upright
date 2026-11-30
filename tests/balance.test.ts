@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { BalanceDetector, FrontFeatures, stanceMatches, tandemHeld10, type Stage } from "../lib/analysis/balance";
-import type { Landmark } from "../lib/signal/types";
+import { BalanceDetector, FrontFeatures, stanceMatches, tandemHeld10, type BalanceInput, type Stage } from "../lib/analysis/balance";
+import { buildBalanceSessionFile, parseSessionFile, rescoreSessionFile } from "../lib/sessionFile";
+import { faceRemoved } from "../lib/signal/privacy";
+import type { Landmark, LandmarkStream } from "../lib/signal/types";
+import { checkGolden } from "./golden";
 
 /** Front-view person in a 1000x1000 frame. Hip width 100 px, shank 100 px. */
 function front(laX: number, raX: number, rLift = 0, sway = 0): Landmark[] {
@@ -37,6 +40,38 @@ function run(
   }
   return det;
 }
+
+it("replays a completed balance session after a camera dropout and checks the hand annotation", () => {
+  const stream: LandmarkStream = { version: 1, sessionId: "test-balance", goCueT: 0, videoWidth: 1000, videoHeight: 1000, frames: [] };
+  const inputs: BalanceInput[] = [];
+  const features = new FrontFeatures(stream.videoWidth, stream.videoHeight);
+  const detector = new BalanceDetector();
+  const startStage = (t: number) => {
+    inputs.push({ type: "stageStart", stage: 1, t, afterFrames: stream.frames.length });
+    detector.startStage(1, t);
+  };
+  const pushFrame = (t: number) => {
+    const landmarks = STANCE[1]();
+    stream.frames.push({ t, landmarks });
+    detector.push(features.push(t, landmarks), t);
+  };
+  startStage(0);
+  for (let t = 0; t < 2000; t += 33) pushFrame(t);
+  inputs.push({ type: "tick", t: 5000, afterFrames: stream.frames.length });
+  detector.push(null, 5000);
+  expect(detector.status).toBe("lost");
+  startStage(6000);
+  for (let t = 6000; t < 18000; t += 33) pushFrame(t);
+
+  const result = { stages: detector.results, tandemHeld10: false, source: "auto" as const, fpsMedian: 30, gatesPassed: true };
+  const file = buildBalanceSessionFile(stream, inputs, result);
+  expect(faceRemoved(file.stream.frames)).toBe(true);
+  expect(rescoreSessionFile(parseSessionFile(JSON.stringify(file)))).toEqual(result);
+  const truth = { stages: [{ stage: 1 as const, heldS: 10, completed: true }], tolSec: 0.5 };
+  expect(checkGolden({ ...file, golden: { consent: true, truth } })).toEqual([]);
+  truth.stages[0].heldS = 8;
+  expect(checkGolden({ ...file, golden: { consent: true, truth } }).join()).toMatch(/outside/);
+});
 
 describe("balance stance recognition", () => {
   it("recognizes each CDC stance", () => {

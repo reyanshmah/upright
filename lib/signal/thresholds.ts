@@ -71,7 +71,7 @@ export function scoreChairStand(count: number, armsUsed: boolean, age: number, s
  * in a detector). Bump CONFIG_VERSION on every change; thresholds freeze on
  * Nov 14 (v1.0), after that only bug fixes.
  */
-export const CONFIG_VERSION = "2026-11-14.2";
+export const CONFIG_VERSION = "2026-11-29.2";
 
 /** Algorithm constants shared by the live gates and the tests. */
 export const ALGO = {
@@ -81,6 +81,43 @@ export const ALGO = {
   minFps: 15,
   /** Minimum landmark visibility for the whole-body gate. */
   minVisibility: 0.4,
+} as const;
+
+/**
+ * Progress screen and calendar reminders. Display only: none of this changes a
+ * score. A change smaller than the tolerance is shown as "about the same".
+ */
+export const HISTORY = {
+  /** Timed Up and Go: seconds. */
+  tugSameSec: 1,
+  /** 30-Second Chair Stand: stands. */
+  chairSameStands: 1,
+  /** Most recent screenings drawn on the progress charts. */
+  maxPoints: 12,
+} as const;
+
+export const REMINDERS = {
+  /** Re-check weeks after a screening. Our choice (not a CDC value): long enough for the plan to have started. */
+  recheckWeeks: 4,
+  /** Yearly re-screen. CDC STEADI Coordinated Care Plan: screen adults 65+ for fall risk at least once a year. */
+  yearlyDays: 365,
+  /** Daily exercise reminder for this many days (the exercise library says "most days of the week"). */
+  exerciseDays: 28,
+  /** Local clock time of every reminder. */
+  hour: 10,
+  /** Alert this many minutes before. */
+  alertMinutes: 0,
+} as const;
+
+/** Lighting is an advisory check on camera luma (0–255), sampled during setup. */
+export const LIGHTING = {
+  sampleMs: 200,
+  stableSamples: 3,
+  dimMean: 55,
+  shadowMean: 80,
+  brightPixel: 210,
+  minBrightBackgroundFraction: 0.12,
+  torsoPadding: 0.02,
 } as const;
 
 /** Live gate hysteresis: a gate turns ON after onMs of good frames, OFF after offMs of bad ones. */

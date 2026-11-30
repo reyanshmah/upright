@@ -5,13 +5,22 @@ import Link from "next/link";
 import { STRINGS, type Lang } from "@/lib/i18n";
 import { detectLang, setLangPref } from "@/lib/langPref";
 import { AppShell } from "@/components/AppShell";
+import { listRuns } from "@/lib/store";
+import { buildHistory } from "@/lib/history";
 import { Icon, type IconName } from "@/components/Icon";
 
 const NEED_ICONS: IconName[] = ["chair", "floor", "people"];
 
 export default function Home() {
   const [lang, setLang] = useState<Lang | null>(null);
+  const [hasRuns, setHasRuns] = useState(false);
   useEffect(() => setLang(detectLang()), []);
+  useEffect(() => {
+    void listRuns().then((rows) => {
+      const h = buildHistory(rows); // refused runs carry no number: nothing to show
+      setHasRuns(h.tug.length + h.chair.length + h.balance.length > 0);
+    });
+  }, []);
   if (!lang) return null;
   const t = STRINGS[lang];
   return (
@@ -48,6 +57,12 @@ export default function Home() {
           ))}
         </ul>
       </section>
+
+      {hasRuns && (
+        <Link className="btn btn--secondary" href="/history">
+          {lang === "es" ? "Ver mi progreso" : "See my progress"}
+        </Link>
+      )}
 
       <p className="footnote">
         <Icon name="lock" size={20} />

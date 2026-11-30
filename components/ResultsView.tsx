@@ -1,5 +1,8 @@
 "use client";
 
+import Link from "next/link";
+import { useRef, useState } from "react";
+import { RemindersButton } from "./RemindersButton";
 import { STRINGS, type Lang } from "../lib/i18n";
 import { chairMeasured, isSkipped, tugMeasured, type SessionState } from "../lib/session";
 import { cardFromWriter, exercisesFor } from "../lib/exercises";
@@ -32,6 +35,13 @@ const R = {
     exSafety: "Before you start",
     clinicianTitle: "Clinician summary",
     clinicianNote: "Print or save this page as a PDF and bring it to the next doctor visit.",
+    share: "Send to family",
+    shareTitle: "Upright plan and clinician summary",
+    shareNote: "Includes the plan and clinician summary, with your name if you entered it.",
+    shareUnavailable: "The share sheet is unavailable. You can save the plan and summary as a text file.",
+    shareDownload: "Save plan and summary",
+    trackTitle: "Track your progress",
+    history: "See my progress",
     print: "Print / save clinician summary",
     download: "Download results data (no name)",
     newScreen: "Start a new screening",
@@ -54,6 +64,13 @@ const R = {
     exSafety: "Antes de empezar",
     clinicianTitle: "Resumen para el médico (en inglés)",
     clinicianNote: "Imprima o guarde esta página como PDF y llévela a la próxima cita.",
+    share: "Enviar a la familia",
+    shareTitle: "Plan de Upright y resumen para el médico",
+    shareNote: "Incluye el plan y el resumen para el médico, con su nombre si lo escribió.",
+    shareUnavailable: "El menú para compartir no está disponible. Puede guardar el plan y el resumen como un archivo de texto.",
+    shareDownload: "Guardar el plan y el resumen",
+    trackTitle: "Siga su progreso",
+    history: "Ver mi progreso",
     print: "Imprimir / guardar el resumen",
     download: "Descargar datos de resultados (sin nombre)",
     newScreen: "Empezar una nueva evaluación",
@@ -102,6 +119,9 @@ export function ResultsView({
   const balReached = bal ? Math.max(0, ...bal.stages.filter((x) => x.completed).map((x) => x.stage)) : 0;
   const name = s.profile.firstName;
   const date = new Date(s.createdAt);
+  const familyPlanRef = useRef<HTMLDivElement>(null);
+  const clinicianRef = useRef<HTMLElement>(null);
+  const [shareState, setShareState] = useState<"ready" | "opening" | "unavailable">("ready");
 
   const printClinician = () => {
     document.body.dataset.print = "clinician";
@@ -120,6 +140,37 @@ export function ResultsView({
     a.download = `upright-results-${date.toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(a.href);
+  };
+
+  const shareText = () => {
+    const paragraphs = (section: HTMLElement | null) =>
+      Array.from(section?.children ?? [], (child) => (child as HTMLElement).innerText.trim()).filter(Boolean);
+    return [r.planTitle, ...paragraphs(familyPlanRef.current), ...paragraphs(clinicianRef.current)].join("\n\n");
+  };
+
+  const shareWithFamily = async () => {
+    if (shareState === "opening") return;
+    const data = { title: r.shareTitle, text: shareText() };
+    try {
+      if (typeof navigator.share !== "function" || (navigator.canShare && !navigator.canShare(data))) {
+        setShareState("unavailable");
+        return;
+      }
+      setShareState("opening");
+      await navigator.share(data);
+      setShareState("ready");
+    } catch (error) {
+      setShareState(error instanceof DOMException && error.name === "AbortError" ? "ready" : "unavailable");
+    }
+  };
+
+  const saveShareText = () => {
+    const url = URL.createObjectURL(new Blob([shareText()], { type: "text/plain;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "upright-plan-and-summary.txt";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const pinned = tugRefused ? (
@@ -184,68 +235,88 @@ export function ResultsView({
         <h2 className="h2" id="plan">
           {r.planTitle}
         </h2>
-        {f.injuredFall && <p className="callout callout--error">{t.resultInjured}</p>}
-        {f.multipleFalls && <p className="callout callout--error">{t.resultTwoPlus}</p>}
-        {plan.state === "ai" && <p className="note plan-summary">{plan.output.familySummary}</p>}
-        <ol className="plan">
-          {plan.state === "ai"
-            ? plan.output.familySteps.map((st, i) => (
-                <li key={i}>
-                  <b>{st.title}</b>
-                  <p>{st.body}</p>
-                </li>
-              ))
-            : steps.map((k) => {
-                const detail = stepDetail(k, ctx, lang);
-                return (
-                  <li key={k}>
-                    <b>{k === "exercise" ? exerciseTitle(ctx, lang) : STEP_TEXT[lang][k].title}</b>
-                    {detail && (
-                      <p className="plan-detail">
-                        <b>{t.planForYou}</b> {detail}
-                      </p>
-                    )}
-                    <p>{STEP_TEXT[lang][k].body}</p>
+        <button
+          type="button"
+          className="btn btn--secondary family-share"
+          onClick={shareWithFamily}
+          disabled={shareState === "opening"}
+          aria-describedby="share-note"
+        >
+          <Icon name="people" /> <span>{r.share}</span>
+        </button>
+        <p className="muted" id="share-note">{r.shareNote}</p>
+        {shareState === "unavailable" && (
+          <>
+            <p className="note" role="status">{r.shareUnavailable}</p>
+            <button type="button" className="btn btn--secondary" onClick={saveShareText}>
+              {r.shareDownload}
+            </button>
+          </>
+        )}
+        <div className="stack" ref={familyPlanRef}>
+          {f.injuredFall && <p className="callout callout--error">{t.resultInjured}</p>}
+          {f.multipleFalls && <p className="callout callout--error">{t.resultTwoPlus}</p>}
+          {plan.state === "ai" && <p className="note plan-summary">{plan.output.familySummary}</p>}
+          <ol className="plan">
+            {plan.state === "ai"
+              ? plan.output.familySteps.map((st, i) => (
+                  <li key={i}>
+                    <b>{st.title}</b>
+                    <p>{st.body}</p>
                   </li>
-                );
-              })}
-        </ol>
-        <section className="exercises" aria-labelledby="exercises-h">
-          <h3 className="h2" id="exercises-h">
-            {r.exTitle}
-          </h3>
-          <p className="muted">{r.exSub}</p>
-          <div className="callout">
-            <b>{r.exSafety}</b>
-            <ul>
-              {exPlan.safety.map((x, i) => (
-                <li key={i}>{x}</li>
-              ))}
-            </ul>
-          </div>
-          {exCards.map((c) => (
-            <article className="card exercise" key={c.id}>
-              <h4>{c.title}</h4>
-              <p className="plan-detail">
-                <b>{t.planForYou}</b> {c.why}
-              </p>
-              <ol>
-                {c.steps.map((st, i) => (
-                  <li key={i}>{st}</li>
+                ))
+              : steps.map((k) => {
+                  const detail = stepDetail(k, ctx, lang);
+                  return (
+                    <li key={k}>
+                      <b>{k === "exercise" ? exerciseTitle(ctx, lang) : STEP_TEXT[lang][k].title}</b>
+                      {detail && (
+                        <p className="plan-detail">
+                          <b>{t.planForYou}</b> {detail}
+                        </p>
+                      )}
+                      <p>{STEP_TEXT[lang][k].body}</p>
+                    </li>
+                  );
+                })}
+          </ol>
+          <section className="exercises" aria-labelledby="exercises-h">
+            <h3 className="h2" id="exercises-h">
+              {r.exTitle}
+            </h3>
+            <p className="muted">{r.exSub}</p>
+            <div className="callout">
+              <b>{r.exSafety}</b>
+              <ul>
+                {exPlan.safety.map((x, i) => (
+                  <li key={i}>{x}</li>
                 ))}
-              </ol>
-              <p>
-                <b>{c.dose}</b>
-              </p>
-              {c.easier ? <p className="muted">{c.easier}</p> : null}
-              {c.tip ? (
+              </ul>
+            </div>
+            {exCards.map((c) => (
+              <article className="card exercise" key={c.id}>
+                <h4>{c.title}</h4>
                 <p className="plan-detail">
-                  <b>{t.planForYou}</b> {c.tip}
+                  <b>{t.planForYou}</b> {c.why}
                 </p>
-              ) : null}
-            </article>
-          ))}
-        </section>
+                <ol>
+                  {c.steps.map((st, i) => (
+                    <li key={i}>{st}</li>
+                  ))}
+                </ol>
+                <p>
+                  <b>{c.dose}</b>
+                </p>
+                {c.easier ? <p className="muted">{c.easier}</p> : null}
+                {c.tip ? (
+                  <p className="plan-detail">
+                    <b>{t.planForYou}</b> {c.tip}
+                  </p>
+                ) : null}
+              </article>
+            ))}
+          </section>
+        </div>
         {(plan.state !== "standard" || plan.reason) && (
           <p className="footnote" aria-live="polite">
             <Icon name={plan.state === "loading" ? "clock" : "info"} size={20} />
@@ -277,7 +348,7 @@ export function ResultsView({
       </section>
 
       {/* Always English, one page */}
-      <section className="clinician card" lang="en">
+      <section className="clinician card" lang="en" ref={clinicianRef}>
         <h2 className="h2">Upright — home fall-risk screen (CDC STEADI)</h2>
         {plan.state === "ai" && <p>{plan.output.clinicianSummary}</p>}
         <p className="small">
@@ -359,6 +430,16 @@ export function ResultsView({
           Home screening aid, not a diagnosis; share results with your doctor. Thresholds from CDC STEADI forms (TUG ≥ 12 s; 30-Second Chair Stand
           below-average scores by age and sex; 4-Stage Balance tandem stance &lt; 10 s). Administered at home by a non-clinician.
         </p>
+      </section>
+
+      <section className="stack-sm" aria-labelledby="track-h">
+        <h2 className="h2" id="track-h">
+          {r.trackTitle}
+        </h2>
+        <RemindersButton lang={lang} />
+        <Link href="/history" className="btn btn--secondary">
+          {r.history}
+        </Link>
       </section>
 
       <button type="button" className="btn btn--secondary" onClick={onNewScreen}>

@@ -8,9 +8,11 @@
  * running = LiveTest · done/failed = TugResult (or the chair result).
  * Stop sits in the pinned bar on every test screen, never in the scroll.
  */
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { speakText } from "../lib/voice";
 import { STRINGS, type Lang, type Strings } from "../lib/i18n";
 import type { Gates } from "../lib/pose/usePoseCamera";
+import type { LightingStatus } from "../lib/pose/lighting";
 import type { ChairEntry, TugEntry } from "../lib/session";
 import { ALGO, scoreChairStand, type Sex } from "../lib/signal/thresholds";
 import { AppShell, PinnedRow } from "./AppShell";
@@ -29,6 +31,21 @@ export function cameraErrorText(raw: string, t: Strings): string {
 
 export type TestKind = "tug" | "chair";
 export type TestPhase = "intro" | "position" | "instructions" | "countdown" | "running" | "aborted" | "failed" | "done";
+
+/**
+ * Dim or backlit picture. With Auto-start on this holds the start, and nobody may
+ * be looking at the screen, so each new warning is also said aloud once.
+ */
+export function LightingWarning({ status, t, lang, speak }: { status: LightingStatus; t: Strings; lang: Lang; speak?: boolean }) {
+  const message = status === "dim" ? t.lightingDim : status === "backlit" ? t.lightingBacklit : null;
+  const spoken = useRef<string | null>(null);
+  useEffect(() => {
+    if (!speak || !message || spoken.current === message) return;
+    spoken.current = message;
+    speakText(lang, message);
+  }, [speak, message, lang]);
+  return message ? <p className="callout" role="status">{message}</p> : null;
+}
 
 /** How long the giant Go stays on screen after the Go cue (display only; timing starts at the cue). */
 export const GO_SHOW_S = 1;
@@ -86,6 +103,7 @@ export interface TestScreenProps {
   introNote?: string;
   /** Why the start was paused (moved out of position), shown on the position screen. */
   notice?: string;
+  lighting: LightingStatus;
   /** Auto-start is on (Settings): the test starts by itself once everything holds green. */
   autoStart?: boolean;
   /** Auto-start: seconds until the app moves on (done) or retries (failed); null = not counting. */
@@ -191,6 +209,7 @@ export function TestScreen(p: TestScreenProps) {
         </p>
       ) : null}
 
+      {phase === "position" && <LightingWarning status={p.lighting} t={t} lang={p.lang} speak={p.autoStart} />}
       {/* Setup: the gate sentence (first fix message) sits above the camera view. */}
       {phase === "position" && firstFailing ? <p className="live-status">{firstFailing.text}</p> : null}
 

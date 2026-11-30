@@ -170,7 +170,8 @@ export function TestRunner({
         gateSince.current ??= f.t;
         setGateHeldMs(f.t - gateSince.current);
         // Auto-start: begin the moment Start would light up (same hold as the button).
-        if (p === "position" && autoStartRef.current && f.t - gateSince.current >= GATES.allGreenHoldMs) void begin();
+        const lightingAllowsAutoStart = f.lighting === "ok" || f.lighting === "unavailable";
+        if (p === "position" && autoStartRef.current && lightingAllowsAutoStart && f.t - gateSince.current >= GATES.allGreenHoldMs) void begin();
       } else {
         gateSince.current = null;
         setGateHeldMs(0);
@@ -196,7 +197,7 @@ export function TestRunner({
       }
     }
   };
-  const cam = usePoseCamera(onFrame);
+  const cam = usePoseCamera(onFrame, () => phaseRef.current === "position");
 
   // Timer display + chair-stand 30 s end even if frames stall.
   useEffect(() => {
@@ -458,7 +459,7 @@ export function TestRunner({
     URL.revokeObjectURL(a.href);
   };
 
-  const gateReady = gateHeldMs >= GATES.allGreenHoldMs;
+  const gateReady = gateHeldMs >= GATES.allGreenHoldMs && cam.gates.lighting !== "checking";
   const rows = gateRows(kind, cam.gates, seated, armsCrossed, t);
 
   return (
@@ -484,6 +485,7 @@ export function TestRunner({
       }
       rows={rows}
       notice={notice}
+      lighting={cam.gates.lighting}
       introNote={introNote}
       autoStart={autoStart}
       autoLeft={autoLeft}

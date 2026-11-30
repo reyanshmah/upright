@@ -1,27 +1,47 @@
 # Golden streams
 
-Real recorded sessions with annotated truth, re-scored on every push
-(`tests/golden.test.ts`). A golden test fails if the chair count or TUG total
-changes on these streams; justify any change in the commit message. Never edit a
-golden file or its tolerance to make a test pass.
+Real recorded sessions with independently annotated results, re-scored on every
+push (`tests/golden.test.ts`). Collect Timed Up and Go, Chair Stand and Balance
+sessions from two or three people. A golden test compares the replay to both the
+hand annotation and the stored measurement. Justify any measurement change in
+the commit message. Never edit a golden file or its tolerance to make a test pass.
 
 ## Adding one
 
-1. Get written consent from the person in the recording (`golden.consent: true` is checked).
-2. Use a session file downloaded from the app (`<id>.session.json`). Files from the app
-   already have face landmarks 0-10 blanked. For older plain landmark downloads run:
-   `node scripts/strip-face.mjs path/to/old.landmarks.json > tests/golden/name.session.json`
-   and fill in the missing fields by hand, or re-record.
-3. Add the truth from your hand count / stopwatch + second camera:
+1. Get written consent to take part and share the face-blanked landmark stream in
+   this repository. Keep consent forms private.
+2. During the test, have a helper record the result by hand before looking at the
+   automatic result. Time TUG from “Go” until the person is seated again. For
+   Chair Stand, count the stands and record arm use. For Balance, record the time
+   held and whether each attempted stance was completed.
+3. From the test result screen, select the data download and use the
+   `<id>.session.json` file. It already has face landmarks 0–10 blanked.
+   Use a fresh completed Balance run because older landmark-only downloads
+   lack the inputs needed to reproduce the score.
+4. Save the file in this directory under a neutral name such as
+   `participant-01-chair.session.json`. Add the independently measured truth:
 
 ```json
 "golden": {
   "consent": true,
   "truth": { "stands": 12, "armUse": false },
-  "note": "Nov 8, helper-run, back camera"
+  "note": "Helper-run, back camera"
 }
 ```
 
-TUG truth is `{ "totalSec": 9.8, "tolSec": 0.5 }`.
+TUG truth is `{ "totalSec": 9.8, "tolSec": 0.5 }`. A Balance run that ended
+on stage 2 might have this truth:
 
-Never commit video or a stream that still has face landmarks (the test checks this).
+```json
+{
+  "stages": [
+    { "stage": 1, "heldS": 10, "completed": true },
+    { "stage": 2, "heldS": 7.1, "completed": false }
+  ],
+  "tolSec": 0.5
+}
+```
+
+Here `tolSec` is the allowed stopwatch difference in seconds. Set it before
+comparing scores. Run `npm test -- tests/golden.test.ts` to check the fixtures.
+Keep participant names, consent forms and video out of the repository.

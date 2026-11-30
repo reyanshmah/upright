@@ -463,6 +463,10 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.55); }
 .plan-summary { font-size: var(--fs-lead); }
 /* Results: a divider above each section heading keeps the parts apart at large text sizes. */
 .family > .h2 { padding-top: var(--sp-4); border-top: 2px solid var(--line); }
+.family-share { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); }
+.history-chart { width: 100%; height: auto; color: var(--ink); }
+.history-list { padding-left: 1.2em; display: grid; gap: var(--sp-1); }
+.family-share .icon { flex: none; }
 .clinician { font-size: var(--fs-label); display: grid; gap: var(--sp-3); overflow-wrap: anywhere; }
 .clinician table { width: 100%; border-collapse: collapse; }
 .clinician th, .clinician td { text-align: left; vertical-align: top; padding: var(--sp-2); border-top: var(--card-bw) solid var(--line); }

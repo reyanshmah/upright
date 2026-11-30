@@ -5,7 +5,9 @@
  * blank. Kept on the study laptop; never sent to a server.
  */
 import type { ChairStandResult, TugResult } from "./contract";
+import type { BalanceResult } from "./session";
 import { buildChairResult, buildTugResult, type ChairBuild } from "./analysis/results";
+import { replayBalance, tandemHeld10, type BalanceInput } from "./analysis/balance";
 import { toRecorded } from "./signal/privacy";
 import { CHAIR_STAND_NORMS, CONFIG_VERSION, type Sex } from "./signal/thresholds";
 import type { LandmarkStream } from "./signal/types";
@@ -13,12 +15,16 @@ import { APP_VERSION } from "./version";
 
 export type CueSource = "mp3" | "speech" | "unknown";
 
-export interface SessionFile {
+interface SessionFileBase {
   schemaVersion: 1;
   appVersion: string;
   /** lib/signal/thresholds.ts CONFIG_VERSION in force when the test ran. */
   configVersion: string;
   createdAt: string;
+  stream: LandmarkStream;
+}
+
+interface TimedSessionFile extends SessionFileBase {
   kind: "tug" | "chair";
   /** How the Go cue was produced: speech starts after a variable, unmeasured delay. */
   cue: { source: CueSource };
@@ -26,8 +32,15 @@ export interface SessionFile {
   person: { ageBand: string; sex: Sex };
   context: { markVisible: boolean | null; aborted: boolean; tabHidden: boolean };
   result: TugResult | ChairBuild;
-  stream: LandmarkStream;
 }
+
+export interface BalanceSessionFile extends SessionFileBase {
+  kind: "balance";
+  inputs: BalanceInput[];
+  result: BalanceResult;
+}
+
+export type SessionFile = TimedSessionFile | BalanceSessionFile;
 
 export function ageBand(age: number): string {
   const row = CHAIR_STAND_NORMS.find((r) => age >= r.ageMin && age <= r.ageMax);
@@ -42,6 +55,17 @@ export function bandAge(band: string): number {
   return band.startsWith("<") ? 0 : 95;
 }
 
+function sessionFileBase(stream: LandmarkStream, now = new Date()): SessionFileBase {
+  return {
+    schemaVersion: 1,
+    appVersion: APP_VERSION,
+    configVersion: CONFIG_VERSION,
+    createdAt: now.toISOString(),
+    // Defensive: blank the face even if a caller passed an unsanitized stream.
+    stream: { ...stream, frames: stream.frames.map((f) => ({ ...f, landmarks: toRecorded(f.landmarks) })) },
+  };
+}
+
 export function buildSessionFile(args: {
   kind: "tug" | "chair";
   stream: LandmarkStream;
@@ -53,28 +77,31 @@ export function buildSessionFile(args: {
   aborted?: boolean;
   tabHidden?: boolean;
   now?: Date;
-}): SessionFile {
+}): TimedSessionFile {
   return {
-    schemaVersion: 1,
-    appVersion: APP_VERSION,
-    configVersion: CONFIG_VERSION,
-    createdAt: (args.now ?? new Date()).toISOString(),
+    ...sessionFileBase(args.stream, args.now),
     kind: args.kind,
     cue: { source: args.cueSource },
     person: { ageBand: ageBand(args.age), sex: args.sex },
     context: { markVisible: args.markVisible ?? null, aborted: !!args.aborted, tabHidden: !!args.tabHidden },
     result: args.result,
-    // Defensive: blank the face even if a caller passed an unsanitized stream.
-    stream: { ...args.stream, frames: args.stream.frames.map((f) => ({ ...f, landmarks: toRecorded(f.landmarks) })) },
   };
+}
+
+export function buildBalanceSessionFile(stream: LandmarkStream, inputs: BalanceInput[], result: BalanceResult): BalanceSessionFile {
+  return { ...sessionFileBase(stream), kind: "balance", inputs, result };
 }
 
 export function parseSessionFile(raw: string | unknown): SessionFile {
   const f = (typeof raw === "string" ? JSON.parse(raw) : raw) as Partial<SessionFile> | null;
   if (!f || f.schemaVersion !== 1) throw new Error("Not an Upright session file (schemaVersion 1).");
-  if (f.kind !== "tug" && f.kind !== "chair") throw new Error("Session file has no test kind.");
+  if (f.kind !== "tug" && f.kind !== "chair" && f.kind !== "balance") throw new Error("Session file has no test kind.");
   if (!f.stream || !Array.isArray(f.stream.frames)) throw new Error("Session file has no landmark stream.");
-  if (!f.result || !f.person) throw new Error("Session file is missing its result or person.");
+  if (f.kind === "balance") {
+    if (!Array.isArray(f.inputs) || !Array.isArray(f.result?.stages)) throw new Error("Balance session is missing its replay inputs or result.");
+  } else if (!f.result || !("person" in f) || !f.person) {
+    throw new Error("Session file is missing its result or person.");
+  }
   return f as SessionFile;
 }
 
@@ -83,7 +110,11 @@ export function parseSessionFile(raw: string | unknown): SessionFile {
  * thresholds. With unchanged code it equals file.result (minus live-only
  * fallbacks); after a threshold change it shows what the new numbers would be.
  */
-export function rescoreSessionFile(file: SessionFile): TugResult | ChairBuild {
+export function rescoreSessionFile(file: SessionFile): TugResult | ChairBuild | BalanceResult {
+  if (file.kind === "balance") {
+    const stages = replayBalance(file.stream, file.inputs);
+    return { ...file.result, stages, tandemHeld10: tandemHeld10(stages) };
+  }
   const ctx = {
     medianFps: file.result.medianFps,
     gateLog: file.result.gateLog,

@@ -18,7 +18,7 @@ A helper holds the phone, and the older adult does three tests from the CDC's ST
 
 Before the tests the app asks the three STEADI key questions (unsteady, worried about falling, fallen) and the fall follow-ups. If the TUG takes 20 s or more, it suggests skipping the chair stand for safety.
 
-The results screen gives a **family action plan** (medicines review, strength and balance exercises, home safety, doctor visit), a **printable clinician summary** and an anonymous data download.
+The results screen gives a **family action plan** (medicines review, strength and balance exercises, home safety, doctor visit), a **printable clinician summary** and an anonymous data download. **Send to family** opens the phone's share sheet with the plan and clinician summary. If the browser cannot open a share sheet, the user can save both as a text file.
 
 ## A session, start to finish
 
@@ -30,6 +30,8 @@ The results screen gives a **family action plan** (medicines review, strength an
 During a test:
 
 - **Position check.** For the TUG and chair stand, Start stays disabled until every gate has been green for 0.7 s: whole body in view, one person, enough frames per second, seated, arms crossed. Each gate shows its own fix message. The balance test checks that the person is standing with both feet in view.
+- **Progress and reminders.** `/history` charts TUG time, chair stands and the highest balance position from the results saved on the phone, with better / same / worse than last time. "Add reminders to my calendar" opens `GET /api/reminders?lang=&day=` (re-check in 4 weeks, a daily exercise reminder for 4 weeks, yearly re-screen per the CDC STEADI Coordinated Care Plan); the phone's calendar sends the alerts, so no push service or account is needed. The request carries only the language and date; the file holds no name or results. Offline, the same file is built on the phone. Fixed event IDs mean a second download updates the reminders instead of duplicating them. Tolerances and timings live in `HISTORY` and `REMINDERS` in `thresholds.ts`.
+- **Lighting check.** All three tests warn if the camera picture is too dark or the person is backlit. Fix the light to resume auto-start, or tap Start once the position checks pass. Lighting is sampled on the phone during setup.
 - **Spoken cues.** The person can't see the screen, so every instruction and cue is spoken. Recorded English and Spanish voice clips are used first, with the browser's speech as a fallback. Voice speed can be slowed to 0.75x or 0.5x without changing pitch, except 3-2-1, Go and Stop, which stay at normal speed so time zero is exact.
 - **Pauses (TUG and chair stand).** If the person stands up early or leaves the picture during the instructions or countdown, the start pauses and says so. A phone that turns more than 15° (gyroscope) pauses the start too, and a run in which it does is stopped and not scored. Hand tremor is ignored. The balance test lets the phone move a little, because it measures the feet relative to each other.
 - **Auto-start.** Settings has a "Start the test" switch. With it on, each test opens the camera itself, begins the moment the gates are green, and moves on or retries after the result, so a person testing alone doesn't have to reach over.
@@ -43,7 +45,7 @@ camera → MediaPipe Pose Landmarker (on the phone) → landmark frames (perform
        → quality rules → typed result (lib/contract.ts)
 ```
 
-- **Replay, not a single pass.** `buildTugResult` and `buildChairResult` (`lib/analysis/results.ts`) re-run the recorded stream, so any session file can be re-scored later (`rescoreSessionFile` in `lib/sessionFile.ts`). Detectors are pure functions: no DOM, timers or React state.
+- **Replay.** TUG and chair stand scores are computed by replaying the recorded stream. Completed balance runs also save the stage starts and timer inputs needed to replay the detector. All three session files can be re-scored with `rescoreSessionFile` in `lib/sessionFile.ts`.
 - **One config file.** Every CDC value and detector constant lives in `lib/signal/thresholds.ts` (`CONFIG_VERSION` is stored with every result).
 - **Timestamps, not frame counts.** Browser frame rates vary.
 - **Scale from the body.** Distances are measured in shank lengths, so results don't depend on how far the phone is. The scale follows a person walking toward or away from the camera, and ignores a sudden 2x size jump (for example, a pet crossing the picture).
@@ -65,6 +67,7 @@ camera → MediaPipe Pose Landmarker (on the phone) → landmark frames (perform
 - **The name and answers stay on the phone**, in `sessionStorage`, so they disappear when the tab closes.
 - **Each finished result is also saved locally** in IndexedDB. Settings has "Delete my data".
 - **The server sees numbers and a few categories.** The report request (`lib/reportgen/clientInput.ts`) contains test results, an age band and answers such as walking aid, never a name, birth date, video or landmarks.
+- **Family sharing uses the device's share sheet.** The plan and clinician summary, including the name if entered, are assembled on the phone after the user taps **Send to family**. The user chooses the recipient in the share sheet.
 - **Session files and landmark streams are identifiable even without video.** They are downloaded only when the person asks, and `.gitignore` excludes `recordings/`, `landmarks/` and video files.
 - `/privacy` and `/terms` (Upright Inc.) are built from `lib/legal.ts`. They are a draft and have not had a lawyer's review.
 
@@ -100,10 +103,11 @@ The results page says why the standard plan is shown (no key, failed checks, err
 | TUG, chair stand, balance: instructions, gates, cues, timers, manual entry, CDC rules | Done |
 | Automatic scoring of all three tests | Done and tested on synthetic landmark streams. **Not validated against real, annotated recordings** |
 | Voice clips (EN + ES) | Recorded for every cue except the English "phone moved a lot" message, which uses browser speech |
-| Results: plan, clinician summary, anonymous download | Done |
+| Results: plan, clinician summary, family sharing, anonymous download | Done |
 | AI-written plan with number and phrase checks | Done. Needs `ANTHROPIC_API_KEY` on the server |
 | Privacy policy and terms | Draft, pending legal review, the governing-law state and a contact email (`NEXT_PUBLIC_LEGAL_EMAIL`) |
-| Lighting gate (backlit or dim rooms) | Not built |
+| Progress screen and calendar reminders | Implemented. Calendar import needs a real-phone check |
+| Lighting check (backlit or dim rooms) | Implemented. Thresholds still need real-phone testing |
 | Shared database (Supabase) | Not built. Results stay on the phone, and a download is available |
 | Real phone testing (Android and iPhone) | Partial. Audio overlap, the iPhone motion-permission prompt, Low Power Mode and the Measure-app flow still need checking on devices |
 

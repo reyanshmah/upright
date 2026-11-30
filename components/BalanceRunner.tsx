@@ -7,17 +7,19 @@ import { CameraStage } from "@/components/CameraStage";
 import { CameraControls } from "@/components/CameraControls";
 import { AppShell, PinnedRow } from "@/components/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
-import { AUTO_NEXT_S, cameraErrorText, gateRows, type GateRow } from "@/components/TestScreens";
+import { AUTO_NEXT_S, cameraErrorText, gateRows, LightingWarning, type GateRow } from "@/components/TestScreens";
 import { SetupDiagram } from "@/components/Diagram";
 import { BALANCE_CUES, playCue, playCueAndWait, speakText, stopCues, unlockAudio, type CueId } from "@/lib/voice";
 import { getAutoStart } from "@/lib/displayPrefs";
 import { resetPhoneMotion, startPhoneMotion } from "@/lib/motion";
-import { BalanceDetector, FrontFeatures, HOLD_S, tandemHeld10, type Stage } from "@/lib/analysis/balance";
+import { BalanceDetector, FrontFeatures, HOLD_S, tandemHeld10, type BalanceInput, type Stage } from "@/lib/analysis/balance";
 import { angleDeg } from "@/lib/signal/geometry";
 import { StableFlag } from "@/lib/signal/gate";
 import { BALANCE, GATES } from "@/lib/signal/thresholds";
-import { LM, type LandmarkStream, type PoseFrame } from "@/lib/signal/types";
+import { LM, type LandmarkStream } from "@/lib/signal/types";
 import type { BalanceResult } from "@/lib/session";
+import { saveRun } from "@/lib/store";
+import { buildBalanceSessionFile, sessionFileName, type BalanceSessionFile } from "@/lib/sessionFile";
 
 type Phase = "intro" | "position" | "running" | "aborted" | "failed" | "done";
 type StageView = "instr" | "wait" | "hold" | "held" | "moved";
@@ -55,13 +57,15 @@ export function BalanceRunner({
   const phaseRef = useRef<Phase>("intro");
   phaseRef.current = phase;
   const fx = useRef<FrontFeatures | null>(null);
+  const videoSize = useRef({ w: 0, h: 0 });
+  const replayInputs = useRef<BalanceInput[]>([]);
   const det = useRef(new BalanceDetector());
   // Same on/off hold as the seated check in the other tests.
   const standFlag = useRef(new StableFlag(GATES.seated.onMs, GATES.seated.offMs));
   const gateSince = useRef<number | null>(null);
   const frameOk = useRef({ ok: 0, total: 0 });
   const aborted = useRef(false);
-  const stream = useRef<LandmarkStream | null>(null);
+  const recordingFile = useRef<LandmarkStream | BalanceSessionFile | null>(null);
   /** Settings > Start the test: automatically once standing has held green. */
   const [autoStart, setAutoStartOn] = useState(false);
   const autoStartRef = useRef(false);
@@ -69,8 +73,6 @@ export function BalanceRunner({
 
   const onFrame = (f: FrameInfo) => {
     const p = phaseRef.current;
-    if (!fx.current) fx.current = new FrontFeatures(f.w, f.h);
-    const feat = fx.current.push(f.t, f.main);
 
     if (p === "position") {
       let up = false;
@@ -86,7 +88,8 @@ export function BalanceRunner({
         gateSince.current ??= f.t;
         setGateHeldMs(f.t - gateSince.current);
         // Auto-start: begin the moment Start would light up (same hold as the button).
-        if (autoStartRef.current && f.t - gateSince.current >= GATES.allGreenHoldMs) void run();
+        const lightingAllowsAutoStart = f.lighting === "ok" || f.lighting === "unavailable";
+        if (autoStartRef.current && lightingAllowsAutoStart && f.t - gateSince.current >= GATES.allGreenHoldMs) void run();
       } else {
         gateSince.current = null;
         setGateHeldMs(0);
@@ -100,11 +103,11 @@ export function BalanceRunner({
     if (p === "running") {
       frameOk.current.total++;
       if (f.bodyOk && f.fpsOk) frameOk.current.ok++;
-      det.current.push(feat, f.t);
+      det.current.push(fx.current!.push(f.t, f.main), f.t);
       if (det.current.status === "holding") setHoldS(det.current.heldS);
     }
   };
-  const cam = usePoseCamera(onFrame);
+  const cam = usePoseCamera(onFrame, () => phaseRef.current === "position");
 
   const openCamera = () => {
     unlockAudio(lang, BALANCE_CUES);
@@ -112,6 +115,7 @@ export function BalanceRunner({
     setAutoStartOn(autoStartRef.current);
     startPhoneMotion();
     fx.current = null;
+    recordingFile.current = null;
     gateSince.current = null;
     setGateHeldMs(0);
     // A redo starts from nothing: no stale "standing" check.
@@ -153,7 +157,9 @@ export function BalanceRunner({
   const waitFor = async (pred: () => boolean) => {
     while (!pred() && !aborted.current) {
       // Keep the detector ticking even if frames stall (tracking lost).
-      det.current.push(null, performance.now());
+      const t = performance.now();
+      replayInputs.current.push({ type: "tick", t, afterFrames: frameOk.current.total });
+      det.current.push(null, t);
       await sleep(100);
     }
   };
@@ -168,6 +174,9 @@ export function BalanceRunner({
     unlockAudio(lang, BALANCE_CUES);
     aborted.current = false;
     det.current = new BalanceDetector();
+    videoSize.current = cam.videoSize();
+    fx.current = new FrontFeatures(videoSize.current.w, videoSize.current.h);
+    replayInputs.current = [];
     frameOk.current = { ok: 0, total: 0 };
     cam.startRecording();
     setPhase("running");
@@ -184,7 +193,9 @@ export function BalanceRunner({
         setView("instr");
         await playCueAndWait(lang, `bal${s}` as CueId, t.balSpokenStage(s, t.balStages[s]));
         if (aborted.current) return;
-        det.current.startStage(s, performance.now());
+        const tStart = performance.now();
+        replayInputs.current.push({ type: "stageStart", stage: s, t: tStart, afterFrames: frameOk.current.total });
+        det.current.startStage(s, tStart);
         setView("wait");
         // Not in position after a while: say it again, once.
         const waitStart = performance.now();
@@ -237,27 +248,27 @@ export function BalanceRunner({
 
   const recording = () => {
     const { frames, fpsMedian } = cam.stopRecording();
-    const { w, h } = cam.videoSize();
-    stream.current = {
+    const { w, h } = videoSize.current;
+    const stream: LandmarkStream = {
       version: 1,
       sessionId: `s-${Date.now().toString(36)}-balance`,
       goCueT: det.current.events[0]?.t ?? null,
       videoWidth: w,
       videoHeight: h,
-      frames: frames as PoseFrame[],
+      frames,
       events: det.current.events,
     };
-    return fpsMedian;
+    return { stream, fpsMedian };
   };
 
   const fail = () => {
-    recording();
+    recordingFile.current = recording().stream;
     cam.stop();
     setPhase("failed");
   };
 
   const finish = () => {
-    const fpsMedian = recording();
+    const { stream, fpsMedian } = recording();
     cam.stop();
     const { ok, total } = frameOk.current;
     const results = det.current.results;
@@ -269,6 +280,8 @@ export function BalanceRunner({
       gatesPassed: total > 0 && ok / total >= 0.9,
       ...(cam.camera ? { camera: { label: cam.camera.label, zoom: cam.camera.zoom, wide: cam.camera.wide } } : {}),
     };
+    recordingFile.current = buildBalanceSessionFile(stream, replayInputs.current, r);
+    void saveRun({ id: stream.sessionId, kind: "balance", result: r }); // local copy for the progress screen
     setSaved(r);
     onSaved(r);
     setPhase("done");
@@ -285,17 +298,18 @@ export function BalanceRunner({
   };
 
   const downloadStream = () => {
-    if (!stream.current) return;
-    const blob = new Blob([JSON.stringify(stream.current)], { type: "application/json" });
+    const file = recordingFile.current;
+    if (!file) return;
+    const blob = new Blob([JSON.stringify(file)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `${stream.current.sessionId}.landmarks.json`;
+    a.download = "schemaVersion" in file ? sessionFileName(file) : `${file.sessionId}.landmarks.json`;
     a.click();
     URL.revokeObjectURL(a.href);
   };
 
   // Same hold as the Start button in the other tests (lib/signal/thresholds.ts).
-  const gateReady = gateHeldMs >= GATES.allGreenHoldMs;
+  const gateReady = gateHeldMs >= GATES.allGreenHoldMs && cam.gates.lighting !== "checking";
   const remaining = Math.max(0, Math.ceil(HOLD_S - holdS));
 
   // Same gate rows as the other tests, with "standing" in place of "seated".
@@ -362,6 +376,7 @@ export function BalanceRunner({
       <p className="eyebrow">{t.testOf(3)}</p>
       <h1 className={phase === "running" ? "h1 h1--compact" : "h1"}>{t.balName}</h1>
 
+      {phase === "position" && <LightingWarning status={cam.gates.lighting} t={t} lang={lang} speak={autoStart} />}
       {phase === "position" && firstFailing ? <p className="live-status">{firstFailing.text}</p> : null}
 
       {phase === "running" ? (
@@ -418,7 +433,7 @@ export function BalanceRunner({
         <>
           {autoStart ? <p className="note">{t.autoStartNote}</p> : null}
           {cam.lite ? <p className="note">{t.liteNote}</p> : null}
-          {cam.camera && <CameraControls cam={cam} lang={lang} onChange={() => { fx.current = null; }} />}
+          {cam.camera && <CameraControls cam={cam} lang={lang} />}
           <ul className="gate-list" id="gate-list" aria-live="polite">
             {rows.map((r) => (
               <li key={r.id}>
@@ -452,7 +467,7 @@ export function BalanceRunner({
           <button type="button" className="linkish" onClick={() => onSkip("could not measure")}>
             {t.skipTest}
           </button>
-          {stream.current && (
+          {recordingFile.current && (
             <button type="button" className="linkish" onClick={downloadStream}>
               {t.downloadData}
             </button>
@@ -477,7 +492,7 @@ export function BalanceRunner({
           <button type="button" className="btn btn--secondary" onClick={openCamera}>
             {t.redoTest}
           </button>
-          {stream.current && (
+          {recordingFile.current && (
             <button type="button" className="linkish" onClick={downloadStream}>
               {t.downloadData}
             </button>

@@ -19,7 +19,7 @@
  * person holding the phone can move a little without ending a hold.
  */
 import { OneEuroFilter } from "../signal/oneEuro";
-import { LM, type Landmark } from "../signal/types";
+import { LM, type Landmark, type LandmarkStream } from "../signal/types";
 import { BALANCE } from "../signal/thresholds";
 
 export type Stage = 1 | 2 | 3 | 4;
@@ -134,6 +134,28 @@ export interface StageResult {
   stanceVerified: boolean;
   /** SD of hip-center sideways position during the hold, in hip widths. */
   sway: number | null;
+}
+
+/** Non-camera inputs, ordered relative to the frames already seen by the live detector. */
+export type BalanceInput = { t: number; afterFrames: number } & (
+  | { type: "stageStart"; stage: Stage }
+  | { type: "tick" }
+);
+
+export function replayBalance(stream: LandmarkStream, inputs: BalanceInput[]): StageResult[] {
+  const features = new FrontFeatures(stream.videoWidth, stream.videoHeight);
+  const detector = new BalanceDetector();
+  let next = 0;
+  for (let i = 0; i <= stream.frames.length; i++) {
+    while (inputs[next]?.afterFrames === i) {
+      const input = inputs[next++];
+      if (input.type === "stageStart") detector.startStage(input.stage, input.t);
+      else detector.push(null, input.t);
+    }
+    const frame = stream.frames[i];
+    if (frame) detector.push(features.push(frame.t, frame.landmarks), frame.t);
+  }
+  return detector.results;
 }
 
 export class BalanceDetector {

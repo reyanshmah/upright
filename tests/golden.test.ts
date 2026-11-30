@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildChairResult, buildTugResult } from "../lib/analysis";
-import { buildSessionFile } from "../lib/sessionFile";
+import { buildSessionFile, parseSessionFile } from "../lib/sessionFile";
 import { toRecorded } from "../lib/signal/privacy";
 import { checkGolden, type GoldenFile } from "./golden";
 import { chairPath, stream, tugPath } from "./synth";
@@ -12,12 +12,11 @@ const files = readdirSync(DIR).filter((f) => f.endsWith(".session.json"));
 
 describe("golden streams (real recordings with annotated truth)", () => {
   if (files.length === 0) {
-    // MASTER.md repo-review finding 3: commit 2-3 real streams. See tests/golden/README.md.
-    it.todo("add 2-3 real golden streams from the Nov 8 runs (needs consent confirmed)");
+    it.todo("add consented, annotated recordings of all three tests from 2–3 people");
   }
   for (const f of files) {
     it(`${f} still scores to its annotated truth`, () => {
-      const g = JSON.parse(readFileSync(join(DIR, f), "utf8")) as GoldenFile;
+      const g = parseSessionFile(readFileSync(join(DIR, f), "utf8")) as GoldenFile;
       expect(checkGolden(g)).toEqual([]);
     });
   }

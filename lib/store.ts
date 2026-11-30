@@ -8,17 +8,21 @@
  * (private window, blocked site data): it returns false / [] and the app works.
  */
 import type { ChairStandResult, TugResult } from "./contract";
+import type { BalanceResult } from "./session";
 import { CONFIG_VERSION } from "./signal/thresholds";
 import { APP_VERSION } from "./version";
+
+export type RunKind = "tug" | "chair" | "balance";
+export type StoredResult = TugResult | ChairStandResult | BalanceResult;
 
 export interface StoredRun {
   /** Session id from the landmark stream: one row per finished test. */
   id: string;
   savedAt: string;
-  kind: "tug" | "chair";
+  kind: RunKind;
   appVersion: string;
   configVersion: string;
-  result: TugResult | ChairStandResult;
+  result: StoredResult;
   /** Set once a later sync step has uploaded the row. */
   synced?: boolean;
 }
@@ -36,7 +40,7 @@ function open(): Promise<IDBDatabase> {
   });
 }
 
-export async function saveRun(run: { id: string; kind: "tug" | "chair"; result: TugResult | ChairStandResult }): Promise<boolean> {
+export async function saveRun(run: { id: string; kind: RunKind; result: StoredResult }): Promise<boolean> {
   try {
     const db = await open();
     const row: StoredRun = { ...run, savedAt: new Date().toISOString(), appVersion: APP_VERSION, configVersion: CONFIG_VERSION };
